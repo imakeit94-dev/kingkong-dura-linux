@@ -4,7 +4,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 
 > This repository intentionally tracks **only** our clean device trees, custom mainline drivers, surgical kernel patches, config fragments, image packing tools, `pmaports` skeleton, and sanitized userspace templates — **no** factory partition backups, **no** proprietary vendor `.ko`/`.bin` firmware blobs, and **no** credentials.
 
-## Hardware Status (Stages 1–11 Verified Live)
+## Hardware Status (Stages 1–12 Verified Live)
 
 | Subsystem | Hardware | Status | Notes |
 |---|---|---|---|
@@ -22,14 +22,18 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 | Remote & Agents | `Tailscale`, `wayvnc :5900`, `tmux`, `ripgrep`, `codex`, `opencode`, `Chromium` | Working | Wireless OTA flashing supported over Tailscale |
 | OSK & Chinese Pinyin | `stevia 0.59.0` + `uim` + `librime 1.17` (`luna_pinyin_simp`) + `font-noto-cjk` | Working | `('xkb', 'us')` ↔ `('ibus', 'uim:cn')` via persistent `rime-uim-daemon` socket (`英`/`中` toggle, zero trailing space) |
 | Audio | `AGDSP` + `VBC v4` + `SC2730` Codec + `AW87565` (`i2c4 0x5b`) | Working | `aw87xxx-pa.c` (`aw87xxx_acf.bin`), `&agcp_dma` `GIC_SPI 181` fix, ALSA UCM2 + PulseAudio `Speaker`/`Mic` verified (`1.00x` 48 kHz + 1 kHz loopback) |
-| Extras | `AW3641` camera flash, `sy65153` wireless charge, NFC, GNSS, cameras, FP | Pending | — |
+| Rear Flash Torch | `AW3641` torch pin (`ap_gpio 63`) | Working | `gpio-leds` `rear:flash-torch` (`default-state = "off"`; omits high-current strobe `ap_gpio 138`) |
+| Type-C Controller | `SC2150` (`i2c4 0x4e`, TCPCI 2.0) | Probed | `tcpci` bound (`/sys/class/typec/port0`, PD 3.0, `sink`/`device`-only, no `usb-role-switch`); `gpio-121` IRQ count stayed `0` — unplug/plug & role-switch pending |
+| Type-C Audio Switch | `HL5280` (`i2c4 0x42`, FSA4480-compatible) | Probed | `fsa4480` bound cleanly, initialized in safe USB mode |
+| GNSS | `sprd,gnss-sipc` (`remoteproc1`) | Prepared | `CONFIG_GNSS=y`, `CONFIG_GNSS_SPRD=y` (`major 505`); channel `gnss_pipe0` lives under `pmsys` coprocessor |
+| Sensors / Wireless / NFC | `sprd,shub` (`pmsys`), `sy65153`, `slmnfc@28`, cameras, FP | Pending | `i2c-1/2/3` clean (no discrete sensors; `slmnfc` needs `ven` `ap_gpio 170`); sensors confirmed behind `pmsys` sensor hub (`sprd,shub`); `aon_i2c0` (`i2c-7`) needs `clk_hw_i2c` clock |
 
 ## Repository Layout
 
 - `kernel/BASE_COMMIT.txt` — upstream base repo and commit (`4a5b97b82`)
 - `kernel/files/` — 8 new mainline drivers & device trees (drop-in overlay)
 - `kernel/patches/0001-kingkong-dura-mainline-fixes.patch` — minimal 20-file patch
-- `kernel/configs/` — incremental config fragments (`stage1.config` .. `stage11.config`)
+- `kernel/configs/` — incremental config fragments (`stage1.config` .. `stage12.config`)
 - `tools/` — Android Boot Image v4 packers (`pack_bootimg_v4.py`, `pack_slot_b_v4.py`)
 - `pmaports/` — postmarketOS device & U-Boot packaging skeleton
 - `rootfs-overlay/` — sanitized OpenRC, NetworkManager, udev, `wayvnc`, and `tmux` templates
@@ -46,7 +50,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
    git apply /path/to/repo/kernel/patches/0001-kingkong-dura-mainline-fixes.patch
    cp -r /path/to/repo/kernel/files/* .
    ```
-3. Merge config fragments (in order `stage1` → `stage10`) and build:
+3. Merge config fragments (in order `stage1` → `stage12`) and build:
    ```sh
    cat defconfig /path/to/repo/kernel/configs/stage*.config > out/.config
    make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
@@ -71,5 +75,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
    - Enable in GNOME input sources: `gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us'), ('ibus', 'uim:cn')]"`.
 4. **Audio** (done): `AGDSP` / `VBC v4` / `SC2730` codec + `aw87xxx-pa.c` (`AW87565` @ `i2c4 0x5b`, lazy-loads `aw87xxx_acf.bin`) + ALSA UCM2 (`Speaker` + `Mic`) for PulseAudio.
    - Hardware quirk: `agcp_dma` (`56580000`) actually asserts **`GIC_SPI 181` (`hwirq 213`)**, not `180` (`212`) as declared in both upstream `ums9230.dtsi` and stock `dtb_a`. Overridden in `ums9230-cubot-kingkong-dura-drm.dts`.
-   - Next optional audio polish: `HL5280` (`i2c4 0x42`) Type-C analog audio switch + `Earpiece` UCM2 device.
-5. **USB OTG / `deep` suspend tuning**: optional, balancing idle battery life vs 24/7 Tailscale reachability.
+   - Optional audio polish: `Earpiece` UCM2 device and routing `HL5280` (`i2c4 0x42`, now probed by `fsa4480`) to a full Type-C connector graph.
+5. **Stage 12 peripherals** (done, live on `#17`): `rear:flash-torch`, `SC2150` TCPCI (`sink`/`device`-only), `HL5280` (`fsa4480`), `CONFIG_GNSS_SPRD=y`, and `i2c-1/2/3` bus discovery.
+   - Note: never run `i2cdump -f` on live `4-004e` (`tcpci`) or probe `i2c-7` (`aon_i2c0`) while `clk_hw_i2c` is missing in `ums9230.dtsi` — doing so coincided with a userspace stall requiring a forced reboot.
+6. **`pmsys` coprocessor / GNSS / Sensor Hub & USB OTG**: extract/verify `pm_bootcode.bin` + `pm_sys.bin` layout from `pm_sys_a` before enabling `SPRD_PMSYS_REMOTEPROC` / `IIO_SPRD_SHUB`; add `clk_hw_i2c` to `aon_i2c0`; optional `usb-role-switch` (`otg`) and `deep` suspend tuning.

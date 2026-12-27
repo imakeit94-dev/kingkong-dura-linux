@@ -5,6 +5,7 @@
  * OCP2131/TPS65132 LCD bias on I2C5, Mali-G57 GPU, WCN SC2355, and audio codec.
  */
 
+#include <dt-bindings/usb/pd.h>
 #include "ums9230-cubot-kingkong-dura.dts"
 
 / {
@@ -22,6 +23,20 @@
 		pwms = <&pwm 1 40000>;
 		enable-gpios = <&ap_gpio 114 GPIO_ACTIVE_HIGH>;
 		duty-cycle-percent = <100 87 73 61>;
+	};
+
+	/*
+	 * Rear camera flash IC (AW3641) torch pin only.
+	 * Intentionally omits high-current flash strobe pin (ap_gpio 138).
+	 */
+	rear-flash-leds {
+		compatible = "gpio-leds";
+
+		flash-torch {
+			label = "rear:flash-torch";
+			gpios = <&ap_gpio 63 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
 	};
 };
 
@@ -110,10 +125,57 @@
 	interrupts = <GIC_SPI 181 IRQ_TYPE_LEVEL_HIGH>;
 };
 
+&i2c1 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+};
+
+&i2c2 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+};
+
+&i2c3 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+};
+
+&aon_i2c0 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+};
+
 &i2c4 {
 	status = "okay";
 	#address-cells = <1>;
 	#size-cells = <0>;
+
+	/* HL5280 Type-C analog audio switch (FSA4480-compatible register map) */
+	audio-switch@42 {
+		compatible = "fcs,fsa4480";
+		reg = <0x42>;
+	};
+
+	/* Southchip SC2150 USB-C TCPCI 2.0 controller (kept sink/device-only) */
+	typec@4e {
+		compatible = "tcpci";
+		reg = <0x4e>;
+		interrupt-parent = <&ap_gpio>;
+		interrupts = <121 IRQ_TYPE_LEVEL_LOW>;
+
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			power-role = "sink";
+			data-role = "device";
+			sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)>;
+			op-sink-microwatt = <5000000>;
+		};
+	};
 
 	speaker_amp: amplifier@5b {
 		compatible = "awinic,aw87565", "awinic,aw87xxx_pa";
