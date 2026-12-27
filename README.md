@@ -4,7 +4,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 
 > This repository intentionally tracks **only** our clean device trees, custom mainline drivers, surgical kernel patches, config fragments, image packing tools, `pmaports` skeleton, and sanitized userspace templates — **no** factory partition backups, **no** proprietary vendor `.ko`/`.bin` firmware blobs, and **no** credentials.
 
-## Hardware Status (Stages 1–10 Verified Live)
+## Hardware Status (Stages 1–11 Verified Live)
 
 | Subsystem | Hardware | Status | Notes |
 |---|---|---|---|
@@ -21,15 +21,15 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 | USB Gadget | `musb` (`usb0` ECM + `ttyGS0` ACM) | Working | Pinned MAC in `00-usb-gadget.start` (`usb@64900000` is USB 2.0 only; no DP Alt Mode) |
 | Remote & Agents | `Tailscale`, `wayvnc :5900`, `tmux`, `ripgrep`, `codex`, `opencode`, `Chromium` | Working | Wireless OTA flashing supported over Tailscale |
 | OSK & Chinese Pinyin | `stevia 0.59.0` + `uim` + `librime 1.17` (`luna_pinyin_simp`) + `font-noto-cjk` | Working | `('xkb', 'us')` ↔ `('ibus', 'uim:cn')` via persistent `rime-uim-daemon` socket (`英`/`中` toggle, zero trailing space) |
-| Audio | `SC2730` Codec + `AW87xxx` (`i2c4 0x5b`) + `HL5280` (`i2c4 0x42`) | Pending | Needs AGDSP / VBC v4 / PA bring-up |
+| Audio | `AGDSP` + `VBC v4` + `SC2730` Codec + `AW87565` (`i2c4 0x5b`) | Working | `aw87xxx-pa.c` (`aw87xxx_acf.bin`), `&agcp_dma` `GIC_SPI 181` fix, ALSA UCM2 + PulseAudio `Speaker`/`Mic` verified (`1.00x` 48 kHz + 1 kHz loopback) |
 | Extras | `AW3641` camera flash, `sy65153` wireless charge, NFC, GNSS, cameras, FP | Pending | — |
 
 ## Repository Layout
 
 - `kernel/BASE_COMMIT.txt` — upstream base repo and commit (`4a5b97b82`)
-- `kernel/files/` — 7 new mainline drivers & device trees (drop-in overlay)
-- `kernel/patches/0001-kingkong-dura-mainline-fixes.patch` — minimal 18-file patch (`+100 / -22`)
-- `kernel/configs/` — incremental config fragments (`stage1.config` .. `stage10.config`)
+- `kernel/files/` — 8 new mainline drivers & device trees (drop-in overlay)
+- `kernel/patches/0001-kingkong-dura-mainline-fixes.patch` — minimal 20-file patch
+- `kernel/configs/` — incremental config fragments (`stage1.config` .. `stage11.config`)
 - `tools/` — Android Boot Image v4 packers (`pack_bootimg_v4.py`, `pack_slot_b_v4.py`)
 - `pmaports/` — postmarketOS device & U-Boot packaging skeleton
 - `rootfs-overlay/` — sanitized OpenRC, NetworkManager, udev, `wayvnc`, and `tmux` templates
@@ -60,6 +60,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 > - `/lib/firmware/sprd/wifi_board_config.bin`
 > - `/lib/firmware/sprd/bt_config_pskey.bin`
 > - `/lib/firmware/sprd/bt_config_rf.bin`
+> - `/lib/firmware/aw87xxx_acf.bin` (extract from read-only `odm_a/firmware/`)
 
 ## Recommended Roadmap
 
@@ -68,5 +69,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 3. **Touchscreen Chinese Pinyin** (done): `rime-uim-daemon` (`librime 1.17` + `luna_pinyin_simp`) + `rime-py.scm` overrides `uim`'s `py` IM over a Unix socket, giving `stevia 0.59` native `英`/`中` toggle, 20 Simplified Chinese phrase candidates, and zero trailing space.
    - Required packages: `stevia`, `font-noto-cjk`, `uim`, `uim-anthy` (needed by `stevia`'s `uim` init check), `librime`, `rime-plum-data`, `python3`.
    - Enable in GNOME input sources: `gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us'), ('ibus', 'uim:cn')]"`.
-4. **Audio**: bring up `AGDSP` / `VBC v4` / `SC2730` codec + `i2c4` `AW87xxx` speaker PA & `HL5280` Type-C audio switch.
+4. **Audio** (done): `AGDSP` / `VBC v4` / `SC2730` codec + `aw87xxx-pa.c` (`AW87565` @ `i2c4 0x5b`, lazy-loads `aw87xxx_acf.bin`) + ALSA UCM2 (`Speaker` + `Mic`) for PulseAudio.
+   - Hardware quirk: `agcp_dma` (`56580000`) actually asserts **`GIC_SPI 181` (`hwirq 213`)**, not `180` (`212`) as declared in both upstream `ums9230.dtsi` and stock `dtb_a`. Overridden in `ums9230-cubot-kingkong-dura-drm.dts`.
+   - Next optional audio polish: `HL5280` (`i2c4 0x42`) Type-C analog audio switch + `Earpiece` UCM2 device.
 5. **USB OTG / `deep` suspend tuning**: optional, balancing idle battery life vs 24/7 Tailscale reachability.

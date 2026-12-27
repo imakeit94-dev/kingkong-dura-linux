@@ -105,6 +105,86 @@
 	status = "okay";
 };
 
+/* Empirical GICD check: AGCP DMA raises GIC_SPI 181 (hwirq 213), not 180. */
+&agcp_dma {
+	interrupts = <GIC_SPI 181 IRQ_TYPE_LEVEL_HIGH>;
+};
+
+&i2c4 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	speaker_amp: amplifier@5b {
+		compatible = "awinic,aw87565", "awinic,aw87xxx_pa";
+		reg = <0x5b>;
+		reset-gpios = <&ap_gpio 30 GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "Speaker Amp";
+		firmware-name = "aw87xxx_acf.bin";
+	};
+};
+
+&modem_dai {
+	status = "okay";
+};
+
+&sound {
+	model = "kingkong-dura";
+	widgets =
+		"Headphone", "Headphones",
+		"Speaker", "Speaker",
+		"Microphone", "Internal Mic",
+		"Microphone", "Headset Mic",
+		"Line", "Modem Uplink",
+		"Line", "Modem Downlink";
+	pin-switches = "Speaker";
+	audio-routing =
+		"Headphones", "HPL_OUT",
+		"Headphones", "HPR_OUT",
+		"Speaker Amp INL", "HPL_OUT",
+		"Speaker Amp INR", "HPL_OUT",
+		"Speaker", "Speaker Amp OUTL",
+		"Speaker", "Speaker Amp OUTR",
+		"MIC_IN", "Internal Mic",
+		"MIC2_IN", "Internal Mic",
+		"HPMIC_IN", "Headset Mic",
+		"Modem Uplink", "Modem DAI AOUT",
+		"Modem DAI AIN", "Modem Downlink";
+	aux-devs = <&modem_dai>, <&speaker_amp>;
+
+	status = "okay";
+
+	iis0-dai-link {
+		link-name = "IIS0";
+		dai-format = "i2s";
+		frame-inversion;
+		sprd,fixed-fmt = <24>;
+
+		codec {
+			sound-dai = <&dig_codec 0>, <&sc2730_codec 0>;
+		};
+	};
+
+	iis1-dai-link {
+		link-name = "IIS1";
+		dai-format = "i2s";
+		frame-inversion;
+		sprd,fixed-fmt = <24>;
+
+		codec {
+			sound-dai = <&dig_codec 1>, <&sc2730_codec 1>;
+		};
+	};
+
+	voice-dai-link {
+		link-name = "VOICE";
+
+		codec {
+			sound-dai = <&modem_dai>;
+		};
+	};
+};
+
 &spi3 {
 	status = "okay";
 	#address-cells = <1>;
