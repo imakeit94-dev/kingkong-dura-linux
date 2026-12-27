@@ -1,0 +1,6 @@
+;; Keep all system IMs (including anthy-utf8 required by Stevia init),
+;; and override 'py' with our librime-backed Pinyin bridge.
+(let* ((home (or (getenv "HOME") ""))
+       (scm (string-append home "/.local/share/rime-uim/rime-py.scm")))
+  (if (file-readable? scm)
+      (load scm)))

@@ -20,7 +20,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 | Physical Buttons | Power (`pmic_eic 1`), Vol+ (`pmic_eic 4`), Vol- (`124`), Custom (`125`) | Working | All 4 IRQs verified live |
 | USB Gadget | `musb` (`usb0` ECM + `ttyGS0` ACM) | Working | Pinned MAC in `00-usb-gadget.start` (`usb@64900000` is USB 2.0 only; no DP Alt Mode) |
 | Remote & Agents | `Tailscale`, `wayvnc :5900`, `tmux`, `ripgrep`, `codex`, `opencode`, `Chromium` | Working | Wireless OTA flashing supported over Tailscale |
-| OSK & CJK Fonts | `stevia 0.59.0` + `font-noto-cjk` | Working | `ignore-hw-keyboards=true`; Chinese touch Pinyin pending (`pos-completer-pipe`) |
+| OSK & Chinese Pinyin | `stevia 0.59.0` + `uim` + `librime 1.17` (`luna_pinyin_simp`) + `font-noto-cjk` | Working | `('xkb', 'us')` ↔ `('ibus', 'uim:cn')` via persistent `rime-uim-daemon` socket (`英`/`中` toggle, zero trailing space) |
 | Audio | `SC2730` Codec + `AW87xxx` (`i2c4 0x5b`) + `HL5280` (`i2c4 0x42`) | Pending | Needs AGDSP / VBC v4 / PA bring-up |
 | Extras | `AW3641` camera flash, `sy65153` wireless charge, NFC, GNSS, cameras, FP | Pending | — |
 
@@ -65,6 +65,8 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 
 1. **Repository hygiene** (done): keep every future stage as clean patches/commits here.
 2. **Agent Web UI** (done): `04-opencode.start` binds `opencode serve` dynamically to Tailscale IP `:4096` (`opencode pair --url http://<ts-ip>:4096`).
-3. **Touchscreen Chinese Pinyin**: connect `stevia`'s `pos-completer-pipe` to a lightweight `librime` helper (since `stevia 0.59`'s `uim` completer currently hardcodes Japanese `anthy-utf8`).
+3. **Touchscreen Chinese Pinyin** (done): `rime-uim-daemon` (`librime 1.17` + `luna_pinyin_simp`) + `rime-py.scm` overrides `uim`'s `py` IM over a Unix socket, giving `stevia 0.59` native `英`/`中` toggle, 20 Simplified Chinese phrase candidates, and zero trailing space.
+   - Required packages: `stevia`, `font-noto-cjk`, `uim`, `uim-anthy` (needed by `stevia`'s `uim` init check), `librime`, `rime-plum-data`, `python3`.
+   - Enable in GNOME input sources: `gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us'), ('ibus', 'uim:cn')]"`.
 4. **Audio**: bring up `AGDSP` / `VBC v4` / `SC2730` codec + `i2c4` `AW87xxx` speaker PA & `HL5280` Type-C audio switch.
 5. **USB OTG / `deep` suspend tuning**: optional, balancing idle battery life vs 24/7 Tailscale reachability.

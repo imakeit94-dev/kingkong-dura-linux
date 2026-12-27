@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Persistent librime daemon for uim/stevia via a line-based Unix socket protocol.
+
+Protocol (UTF-8, single-line space-separated commands):
+  K <keysym> <mask>   - process X11 keysym with modifier mask (Shift=1, Ctrl=4, Alt=8)
+  S <index>           - select candidate at 0-based index on current page
+  M <0|1>             - set mode (0 = English direct, 1 = Chinese Rime)
+  R                   - reset/clear current composition
+  Q                   - query current status/composition
+
+Response (multi-line, terminated by "E\\n"):
+  H <0|1>             - key handled (1) or pass raw (0)
+  M <0|1>             - active mode
+  C <text>            - committed text (optional)
+  P <preedit>         - preedit string (optional)
+  N <count>           - number of candidates following
+  A <cand>            - candidate text (repeated N times)
+  E                   - end of frame
+"""
+
+import ctypes
+import os
+import signal
+import socket
+import sys
+import threading
+import traceback
+from pathlib import Path
+
+LIBRIME_PATH = "/usr/lib/librime.so.1"
+SHARED_DATA_DIR = "/usr/share/rime-data"
+DEFAULT_SCHEMA = "luna_pinyin_simp"
+MAX_CANDS = 20
+
+# RimeApi 1.17.0 (64-bit LP64, data_size == 788) verified function-pointer offsets.
+API_OFFSETS = {
+    "setup": 8,
+    "initialize": 24,
+    "finalize": 32,
+    "start_maintenance": 40,
+    "join_maintenance_thread": 56,
+    "create_session": 112,
+    "destroy_session": 128,
+    "process_key": 152,
+    "commit_composition": 160,
+    "clear_composition": 168,
+    "get_commit": 176,
+    "free_commit": 184,
+    "get_context": 192,
+    "free_context": 200,
+    "get_status": 208,
+    "free_status": 216,
+    "set_option": 224,
+    "get_option": 232,
+    "select_schema": 280,
+    "select_candidate_on_current_page": 600,
+}
+
+Bool = ctypes.c_int
+RimeSessionId = ctypes.c_size_t
+
+
+class RimeTraits(ctypes.Structure):
+    _fields_ = [
+        ("data_size", ctypes.c_int),
+        ("shared_data_dir", ctypes.c_char_p),
+        ("user_data_dir", ctypes.c_char_p),
+        ("distribution_name", ctypes.c_char_p),
+        ("distribution_code_name", ctypes.c_char_p),
+        ("distribution_version", ctypes.c_char_p),
+        ("app_name", ctypes.c_char_p),
+        ("modules", ctypes.POINTER(ctypes.c_char_p)),
+        ("min_log_level", ctypes.c_int),
+        ("log_dir", ctypes.c_char_p),
+        ("prebuilt_data_dir", ctypes.c_char_p),
+        ("staging_dir", ctypes.c_char_p),
+    ]
+
+
+class RimeComposition(ctypes.Structure):
+    _fields_ = [
+        ("length", ctypes.c_int),
+        ("cursor_pos", ctypes.c_int),
+        ("sel_start", ctypes.c_int),
+        ("sel_end", ctypes.c_int),
+        ("preedit", ctypes.c_char_p),
+    ]
+
+
+class RimeCandidate(ctypes.Structure):
+    _fields_ = [
+        ("text", ctypes.c_char_p),
+        ("comment", ctypes.c_char_p),
+        ("reserved", ctypes.c_void_p),
+    ]
+
+
+class RimeMenu(ctypes.Structure):
+    _fields_ = [
+        ("page_size", ctypes.c_int),
+        ("page_no", ctypes.c_int),
+        ("is_last_page", Bool),
+        ("highlighted_candidate_index", ctypes.c_int),
+        ("num_candidates", ctypes.c_int),
+        ("candidates", ctypes.POINTER(RimeCandidate)),
+        ("select_keys", ctypes.c_char_p),
+    ]
+
+
+class RimeCommit(ctypes.Structure):
+    _fields_ = [
+        ("data_size", ctypes.c_int),
+        ("text", ctypes.c_char_p),
+    ]
+
+
+class RimeContext(ctypes.Structure):
+    _fields_ = [
+        ("data_size", ctypes.c_int),
+        ("composition", RimeComposition),
+        ("menu", RimeMenu),
+        ("commit_text_preview", ctypes.c_char_p),
+        ("select_labels", ctypes.POINTER(ctypes.c_char_p)),
+    ]
+
+
+class RimeStatus(ctypes.Structure):
+    _fields_ = [
+        ("data_size", ctypes.c_int),
+        ("schema_id", ctypes.c_char_p),
+        ("schema_name", ctypes.c_char_p),
+        ("is_disabled", Bool),
+        ("is_composing", Bool),
+        ("is_ascii_mode", Bool),
+        ("is_full_shape", Bool),
+        ("is_simplified", Bool),
+        ("is_traditional", Bool),
+        ("is_ascii_punct", Bool),
+    ]
+
+
+def _init_struct(cls):
+    obj = cls()
+    obj.data_size = ctypes.sizeof(cls) - ctypes.sizeof(ctypes.c_int)
+    return obj
+
+
+def _sanitize(s):
+    if not s:
+        return ""
+    return s.replace("\r", "").replace("\n", " ")
+
+
+class RimeEngine:
+    def __init__(self, user_data_dir: str):
+        self.user_data_dir = user_data_dir
+        Path(user_data_dir).mkdir(parents=True, exist_ok=True)
+        self.lib = ctypes.CDLL(LIBRIME_PATH)
+        self.lib.rime_get_api.restype = ctypes.c_void_p
+        api_ptr = self.lib.rime_get_api()
+        if not api_ptr:
+            raise RuntimeError("rime_get_api returned NULL")
+        data_size = ctypes.c_int.from_address(api_ptr).value
+        if data_size < 608:
+            raise RuntimeError(f"Unexpected RimeApi data_size={data_size}")
+
+        def fn(name, restype, argtypes):
+            addr = ctypes.c_void_p.from_address(api_ptr + API_OFFSETS[name]).value
+            if not addr:
+                raise RuntimeError(f"RimeApi.{name} is NULL")
+            return ctypes.CFUNCTYPE(restype, *argtypes)(addr)
+
+        self.setup = fn("setup", None, [ctypes.POINTER(RimeTraits)])
+        self.initialize = fn("initialize", None, [ctypes.POINTER(RimeTraits)])
+        self.finalize = fn("finalize", None, [])
+        self.start_maintenance = fn("start_maintenance", Bool, [Bool])
+        self.join_maintenance_thread = fn("join_maintenance_thread", None, [])
+        self.create_session = fn("create_session", RimeSessionId, [])
+        self.destroy_session = fn("destroy_session", Bool, [RimeSessionId])
+        self.process_key = fn("process_key", Bool, [RimeSessionId, ctypes.c_int, ctypes.c_int])
+        self.commit_composition = fn("commit_composition", Bool, [RimeSessionId])
+        self.clear_composition = fn("clear_composition", None, [RimeSessionId])
+        self.get_commit = fn("get_commit", Bool, [RimeSessionId, ctypes.POINTER(RimeCommit)])
+        self.free_commit = fn("free_commit", Bool, [ctypes.POINTER(RimeCommit)])
+        self.get_context = fn("get_context", Bool, [RimeSessionId, ctypes.POINTER(RimeContext)])
+        self.free_context = fn("free_context", Bool, [ctypes.POINTER(RimeContext)])
+        self.get_status = fn("get_status", Bool, [RimeSessionId, ctypes.POINTER(RimeStatus)])
+        self.free_status = fn("free_status", Bool, [ctypes.POINTER(RimeStatus)])
+        self.set_option = fn("set_option", None, [RimeSessionId, ctypes.c_char_p, Bool])
+        self.select_schema = fn("select_schema", Bool, [RimeSessionId, ctypes.c_char_p])
+        self.select_cand = fn(
+            "select_candidate_on_current_page", Bool, [RimeSessionId, ctypes.c_size_t]
+        )
+
+        self.traits = _init_struct(RimeTraits)
+        self._shared = SHARED_DATA_DIR.encode("utf-8")
+        self._user = user_data_dir.encode("utf-8")
+        self._dist = b"rime-uim-daemon"
+        self._ver = b"1.0"
+        self._app = b"rime.uim-stevia"
+        self._log_dir = b""
+        self.traits.shared_data_dir = self._shared
+        self.traits.user_data_dir = self._user
+        self.traits.distribution_name = self._dist
+        self.traits.distribution_code_name = self._dist
+        self.traits.distribution_version = self._ver
+        self.traits.app_name = self._app
+        self.traits.min_log_level = 2  # ERROR only
+        self.traits.log_dir = self._log_dir
+
+        self.setup(ctypes.byref(self.traits))
+        self.initialize(ctypes.byref(self.traits))
+
+        build_dir = Path(user_data_dir) / "build"
+        if not (build_dir / f"{DEFAULT_SCHEMA}.schema.yaml").exists():
+            self.start_maintenance(1)
+            self.join_maintenance_thread()
+        else:
+            self.start_maintenance(0)
+            self.join_maintenance_thread()
+
+        self.sid = self.create_session()
+        if not self.sid:
+            raise RuntimeError("Rime create_session failed")
+        self.select_schema(self.sid, DEFAULT_SCHEMA.encode("utf-8"))
+        self.set_option(self.sid, b"ascii_mode", 0)
+        self.set_option(self.sid, b"zh_hans", 1)
+        self.set_option(self.sid, b"simplification", 1)
+        self.mode = 1  # 1 = Chinese, 0 = English
+
+    def close(self):
+        try:
+            if getattr(self, "sid", 0):
+                self.destroy_session(self.sid)
+                self.sid = 0
+            self.finalize()
+        except Exception:
+            pass
+
+    def _snapshot(self, handled: int):
+        commit_text = ""
+        commit = _init_struct(RimeCommit)
+        if self.get_commit(self.sid, ctypes.byref(commit)):
+            if commit.text:
+                commit_text = _sanitize(commit.text.decode("utf-8", "replace"))
+            self.free_commit(ctypes.byref(commit))
+
+        preedit = ""
+        cands = []
+        ctx = _init_struct(RimeContext)
+        if self.get_context(self.sid, ctypes.byref(ctx)):
+            if ctx.composition.preedit:
+                preedit = _sanitize(ctx.composition.preedit.decode("utf-8", "replace"))
+            n = min(max(ctx.menu.num_candidates, 0), MAX_CANDS)
+            if ctx.menu.candidates and n > 0:
+                for i in range(n):
+                    raw = ctx.menu.candidates[i].text
+                    if raw:
+                        cands.append(_sanitize(raw.decode("utf-8", "replace")))
+            self.free_context(ctypes.byref(ctx))
+
+        lines = [f"H {1 if handled else 0}", f"M {self.mode}"]
+        if commit_text:
+            lines.append(f"C {commit_text}")
+        if preedit:
+            lines.append(f"P {preedit}")
+        lines.append(f"N {len(cands)}")
+        for c in cands:
+            lines.append(f"A {c}")
+        lines.append("E")
+        return "\n".join(lines) + "\n"
+
+    def handle_line(self, line: str) -> str:
+        parts = line.strip().split()
+        if not parts:
+            return self._snapshot(0)
+        cmd = parts[0]
+
+        if cmd == "Q":
+            return self._snapshot(1)
+
+        if cmd == "R":
+            self.clear_composition(self.sid)
+            return self._snapshot(1)
+
+        if cmd == "M" and len(parts) >= 2:
+            new_mode = 1 if parts[1] == "1" else 0
+            if new_mode == 0 and self.mode == 1:
+                self.clear_composition(self.sid)
+            self.mode = new_mode
+            self.set_option(self.sid, b"ascii_mode", 0 if self.mode == 1 else 1)
+            return self._snapshot(1)
+
+        if cmd == "S" and len(parts) >= 2:
+            idx = int(parts[1])
+            ok = self.select_cand(self.sid, idx) if idx >= 0 else 0
+            return self._snapshot(1 if ok else 0)
+
+        if cmd == "K" and len(parts) >= 2:
+            if self.mode == 0:
+                return f"H 0\nM 0\nN 0\nE\n"
+            keysym = int(parts[1])
+            mask = int(parts[2]) if len(parts) >= 3 else 0
+            handled = self.process_key(self.sid, keysym, mask)
+            return self._snapshot(1 if handled else 0)
+
+        return self._snapshot(0)
+
+
+def main():
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    sock_path = os.environ.get("RIME_UIM_SOCKET") or os.path.join(runtime_dir, "rime-uim.sock")
+    user_dir = os.environ.get("RIME_UIM_USER_DIR") or os.path.expanduser("~/.local/share/rime-uim")
+
+    Path(runtime_dir).mkdir(parents=True, exist_ok=True)
+    engine = RimeEngine(user_dir)
+
+    if os.path.exists(sock_path):
+        os.unlink(sock_path)
+
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    os.chmod(sock_path, 0o600)
+    srv.listen(8)
+    bound_ino = os.stat(sock_path).st_ino
+    print(f"rime-uim-daemon listening on {sock_path} (user_dir={user_dir})", flush=True)
+
+    running = True
+    engine_lock = threading.Lock()
+
+    def _stop(_sig, _frame):
+        nonlocal running
+        running = False
+
+    def _serve_client(conn):
+        with conn:
+            conn.settimeout(None)
+            f = conn.makefile("r", encoding="utf-8", errors="replace", newline="\n")
+            try:
+                for line in f:
+                    if not line:
+                        break
+                    try:
+                        with engine_lock:
+                            resp = engine.handle_line(line)
+                    except Exception:
+                        traceback.print_exc()
+                        resp = f"H 0\nM {engine.mode}\nN 0\nE\n"
+                    conn.sendall(resp.encode("utf-8"))
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    try:
+        srv.settimeout(1.0)
+        while running:
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                if not running:
+                    break
+                raise
+            t = threading.Thread(target=_serve_client, args=(conn,), daemon=True)
+            t.start()
+    finally:
+        srv.close()
+        try:
+            if os.path.exists(sock_path) and os.stat(sock_path).st_ino == bound_ino:
+                os.unlink(sock_path)
+        except OSError:
+            pass
+        engine.close()
+
+
+if __name__ == "__main__":
+    main()

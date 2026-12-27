@@ -1,0 +1,15 @@
+#!/bin/sh
+(
+  USER_NAME=$(id -un 1000 2>/dev/null || echo ivan)
+  RUNTIME_DIR=/run/user/1000
+  for i in $(seq 1 60); do
+    [ -d "$RUNTIME_DIR" ] && break
+    sleep 2
+  done
+  while true; do
+    if [ -d "$RUNTIME_DIR" ] && [ -x /usr/local/bin/rime-uim-daemon ]; then
+      su -s /bin/sh "$USER_NAME" -c "HOME=/home/$USER_NAME XDG_RUNTIME_DIR=$RUNTIME_DIR /usr/local/bin/rime-uim-daemon" >>/var/log/rime-uim-daemon.log 2>&1
+    fi
+    sleep 3
+  done
+) >/dev/null 2>&1 </dev/null &
