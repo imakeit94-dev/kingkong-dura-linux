@@ -1,0 +1,16 @@
+#!/bin/sh
+(
+  # Wait for Tailscale IPv4 before binding OpenCode Web/API server privately
+  TS_IP=""
+  for i in $(seq 1 30); do
+    TS_IP=$(tailscale ip -4 2>/dev/null | head -n 1)
+    [ -n "$TS_IP" ] && break
+    sleep 2
+  done
+  [ -n "$TS_IP" ] || exit 0
+  su -s /bin/bash ivan -c "
+    opencode service set hostname \"$TS_IP\" >/dev/null 2>&1 || true
+    opencode service set port 4096 >/dev/null 2>&1 || true
+    opencode service start >/dev/null 2>&1 || true
+  "
+) >/dev/null 2>&1 </dev/null &

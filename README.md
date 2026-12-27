@@ -64,7 +64,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 ## Recommended Roadmap
 
 1. **Repository hygiene** (done): keep every future stage as clean patches/commits here.
-2. **Agent Web UI**: enable `opencode serve` / `opencode pair` for browser/app control.
+2. **Agent Web UI** (done): `04-opencode.start` binds `opencode serve` dynamically to Tailscale IP `:4096` (`opencode pair --url http://<ts-ip>:4096`).
 3. **Touchscreen Chinese Pinyin**: connect `stevia`'s `pos-completer-pipe` to a lightweight `librime` helper (since `stevia 0.59`'s `uim` completer currently hardcodes Japanese `anthy-utf8`).
 4. **Audio**: bring up `AGDSP` / `VBC v4` / `SC2730` codec + `i2c4` `AW87xxx` speaker PA & `HL5280` Type-C audio switch.
 5. **USB OTG / `deep` suspend tuning**: optional, balancing idle battery life vs 24/7 Tailscale reachability.
