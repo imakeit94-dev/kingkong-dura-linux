@@ -1,0 +1,16 @@
+#!/bin/sh
+(
+  # Wait for ivan's Phosh Wayland socket to appear
+  for i in $(seq 1 60); do
+    SOCK=$(ls /run/user/1000/wayland-* 2>/dev/null | grep -v "\.lock$" | head -n 1)
+    [ -n "$SOCK" ] && break
+    sleep 2
+  done
+  while true; do
+    SOCK=$(ls /run/user/1000/wayland-* 2>/dev/null | grep -v "\.lock$" | head -n 1)
+    if [ -n "$SOCK" ]; then
+      su -s /bin/sh ivan -c "XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=$(basename "$SOCK") wayvnc -C /home/ivan/.config/wayvnc/config" >>/var/log/wayvnc.log 2>&1
+    fi
+    sleep 3
+  done
+) >/dev/null 2>&1 </dev/null &

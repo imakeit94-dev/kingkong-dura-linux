@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Device tree for CUBOT KINGKONG Dura (UMS9230S / SC2730 / UFS)
+ * Stage 1 bring-up: CPU/RAM, UFS, UART1, simple-framebuffer, USB peripheral, keys.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include "ums9230.dtsi"
+#include "sc2730.dtsi"
+
+/ {
+	model = "CUBOT KINGKONG Dura";
+	compatible = "cubot,kingkong-dura", "sprd,ums9230";
+	sprd,sc-id = "ums9230 1000 1000";
+
+	aliases {
+		serial0 = &uart0;
+		serial1 = &uart1;
+		mmc0 = &sdio0;
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c2 = &i2c2;
+		i2c3 = &i2c3;
+		i2c4 = &i2c4;
+		i2c5 = &i2c5;
+		i2c6 = &i2c6;
+		i2c7 = &aon_i2c0;
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x00 0x80000000 0x02 0x00>;
+	};
+
+	chosen {
+		stdout-path = "serial1:921600n8";
+		bootargs = "console=tty0 console=ttyS1,921600n8 earlycon=sprd_serial,0x200b0000 loglevel=7 ignore_loglevel rw";
+
+		framebuffer {
+			compatible = "simple-framebuffer";
+			memory-region = <&logo_reserved>;
+			width = <720>;
+			height = <1640>;
+			stride = <(720 * 3)>;
+			format = "r8g8b8";
+			status = "okay";
+		};
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* Note: 0x80000000, modem@89600000, smem@8e000000 are in ums9230.dtsi.
+		 * Split reserved@b0000000 into stock lk's sml-mem/tos-mem/sh-mem names.
+		 */
+		/delete-node/ reserved@b0000000;
+
+		sml_reserved: sml-mem@b0000000 {
+			reg = <0x00 0xb0000000 0x00 0x40000>;
+			no-map;
+		};
+
+		tos_reserved: tos-mem@b0040000 {
+			reg = <0x00 0xb0040000 0x00 0x5fc0000>;
+			no-map;
+		};
+
+		tos_shm_reserved: sh-mem@b6000000 {
+			reg = <0x00 0xb6000000 0x00 0x100000>;
+			no-map;
+		};
+
+		pdbg_reserved: pdbg-mem@80002000 {
+			reg = <0x00 0x80002000 0x00 0x1000>;
+			no-map;
+		};
+
+		protected_reserved: protected-mem@80003000 {
+			reg = <0x00 0x80003000 0x00 0x2000>;
+			no-map;
+		};
+
+		iq_reserved: iq-mem@90000000 {
+			reg = <0x00 0x90000000 0x00 0x4000000>;
+			no-map;
+		};
+
+		logo_reserved: logobuffer@9caa8000 {
+			compatible = "framebuffer";
+			reg = <0x00 0x9caa8000 0x00 0x13d8000>;
+			no-map;
+		};
+
+		uboot_log_reserved: uboot_log-mem@9de80000 {
+			reg = <0x00 0x9de80000 0x00 0x80000>;
+			no-map;
+		};
+
+		uboot_reserved: sysdump-uboot@9f000000 {
+			reg = <0x00 0x9f000000 0x00 0x1000000>;
+			no-map;
+		};
+
+		oemcrypto_reserved: oemcrypto@b6100000 {
+			reg = <0x00 0xb6100000 0x00 0x1100000>;
+			no-map;
+		};
+
+		widevine_reserved: widevine@de800000 {
+			compatible = "shared-dma-pool";
+			reusable;
+			reg = <0x00 0xde800000 0x00 0x12000000>;
+		};
+
+		fd_reserved: faceid-mem@ffa70000 {
+			reg = <0x00 0xffa70000 0x00 0x500000>;
+			no-map;
+		};
+
+		ramoops@fff80000 {
+			compatible = "ramoops";
+			reg = <0x00 0xfff80000 0x00 0x40000>;
+			console-size = <0x8000>;
+			record-size = <0x8000>;
+			pmsg-size = <0x8000>;
+		};
+
+		linux,cma {
+			compatible = "shared-dma-pool";
+			size = <0x00 0x8000000>;
+			reusable;
+			linux,cma-default;
+		};
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 2 40000>;
+		brightness-levels = <0 16 32 64 96 128 192 255 384 512 640 768 896 1023>;
+		default-brightness-level = <9>;
+	};
+
+	bat: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <4600000>;
+		charge-term-current-microamp = <60000>;
+		constant-charge-voltage-max-microvolt = <4460000>;
+		constant-charge-current-max-microamp = <2000000>;
+		voltage-min-design-microvolt = <3450000>;
+		factory-internal-resistance-micro-ohms = <216000>;
+		resistance-temp-table = <45 92>, <25 100>, <10 395>,
+					<0 567>, <(-10) 793>;
+		ocv-capacity-celsius = <25>;
+		ocv-capacity-table-0 = <4370000 100>, <4340000 95>,
+				       <4299000 90>, <4240000 85>,
+				       <4182000 80>, <4125000 75>,
+				       <4072000 70>, <4021000 65>,
+				       <3974000 60>, <3921000 55>,
+				       <3876000 50>, <3845000 45>,
+				       <3822000 40>, <3802000 35>,
+				       <3785000 30>, <3766000 25>,
+				       <3744000 20>, <3722000 15>,
+				       <3689000 10>, <3672000 5>,
+				       <3345000 0>;
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		key-power {
+			wakeup-source;
+			debounce-interval = <2>;
+			gpios = <&pmic_eic 1 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_POWER>;
+			label = "Power Key";
+		};
+
+		key-volumeup {
+			wakeup-source;
+			debounce-interval = <2>;
+			gpios = <&pmic_eic 4 GPIO_ACTIVE_HIGH>;
+			linux,code = <KEY_VOLUMEUP>;
+			label = "Volume Up Key";
+		};
+
+		key-volumedown {
+			wakeup-source;
+			debounce-interval = <2>;
+			gpios = <&ap_gpio 124 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEDOWN>;
+			label = "Volume Down Key";
+		};
+
+		key-customize {
+			wakeup-source;
+			debounce-interval = <2>;
+			gpios = <&ap_gpio 125 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_F11>;
+			label = "Customize Key";
+		};
+	};
+};
+
+&cpufreq {
+	status = "okay";
+};
+
+&hsphy {
+	phy-supply = <&vddusb33>;
+	status = "okay";
+};
+
+&sc2730_pmic {
+	watchdog@40 {
+		compatible = "sprd,sc2730-wdt";
+		reg = <0x40>;
+	};
+};
+
+&sc2730_fgu {
+	monitored-battery = <&bat>;
+	sprd,calib-resistance-micro-ohms = <5000>;
+	status = "okay";
+};
+
+&sdio0 {
+	vmmc-supply = <&vddsdcore>;
+	vqmmc-supply = <&vddsdio>;
+	cd-gpios = <&eic_sync 35 GPIO_ACTIVE_HIGH>;
+	bus-width = <4>;
+	no-sdio;
+	no-mmc;
+	status = "okay";
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&uart1 {
+	status = "okay";
+};
+
+&ufs {
+	vcc-supply = <&vddemmccore>;
+	status = "okay";
+};
+
+&usb {
+	/* Stage 1: pure peripheral mode for USB RNDIS/ECM Ethernet + serial console */
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+/*
+ * Stage 2 TODO (extracted from stock merged.dts & uboot_log):
+ * - Panel: lcd_gc7272h_hdplus1640_cq_hf (4-lane MIPI DSI, 720x1640, OCP2131 bias @ I2C 0x3e)
+ * - Touch: ft8057m_spi_g051 / gc7272_spi_f061 (SPI)
+ * - WCN (SC2355): enable-gpios=<&ap_gpio 118 GPIO_ACTIVE_HIGH>, reset-gpios=<&ap_gpio 117 GPIO_ACTIVE_LOW>
+ * - Audio: SC2730 + AW87xxx / HL1280 PA
+ * - Rugged extras: LN2403 camping light, AW3641 flash, Goodix FP, SLMNFC @ 0x28
+ */

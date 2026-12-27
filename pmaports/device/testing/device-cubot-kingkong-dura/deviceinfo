@@ -1,0 +1,29 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Device info for CUBOT KINGKONG Dura (UMS9230S / SC2730 / UFS)
+
+deviceinfo_format_version="0"
+deviceinfo_name="CUBOT KINGKONG Dura"
+deviceinfo_manufacturer="CUBOT"
+deviceinfo_codename="cubot-kingkong-dura"
+deviceinfo_year="2026"
+deviceinfo_dtb="sprd/ums9230-cubot-kingkong-dura-drm"
+deviceinfo_arch="aarch64"
+
+# Hardware
+deviceinfo_chassis="handset"
+deviceinfo_screen_width="720"
+deviceinfo_screen_height="1640"
+deviceinfo_gpu_accelerated="true"
+
+# Boot / Flashing (Android Boot Image v4 + mainline U-Boot bootflow)
+deviceinfo_flash_method="fastboot"
+deviceinfo_generate_bootimg="true"
+deviceinfo_header_version="4"
+deviceinfo_bootimg_override_payload_compression="none"
+deviceinfo_flash_pagesize="4096"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x05400000"
+deviceinfo_flash_offset_tags="0x00000100"
+deviceinfo_kernel_cmdline="console=tty0 console=ttyS1,921600n8 earlycon=sprd_serial,0x200b0000"
+deviceinfo_create_initfs_extra="true"
+deviceinfo_generate_extlinux_config="true"

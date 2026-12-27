@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Stage 2 Device Tree for CUBOT KINGKONG Dura (UMS9230S / SC2730 / UFS)
+ * Enables native SPRD DRM/DPU/DSI + GalaxyCore GC7272H 720x1640 panel,
+ * OCP2131/TPS65132 LCD bias on I2C5, Mali-G57 GPU, WCN SC2355, and audio codec.
+ */
+
+#include "ums9230-cubot-kingkong-dura.dts"
+
+/ {
+	chosen {
+		bootargs = "console=tty0 console=ttyS1,921600n8 earlycon=sprd_serial,0x200b0000 loglevel=7 ignore_loglevel consoleblank=0 rw";
+
+		framebuffer {
+			status = "disabled"; /* replaced by native SPRD DRM/DSI driver */
+		};
+	};
+
+	camping-light {
+		compatible = "hxy,pwm-ln2403";
+		label = "white:torch";
+		pwms = <&pwm 1 40000>;
+		enable-gpios = <&ap_gpio 114 GPIO_ACTIVE_HIGH>;
+		duty-cycle-percent = <100 87 73 61>;
+	};
+};
+
+&logo_reserved {
+	iommu-addresses = <&dpu 0x9caa8000 0x13d8000>;
+};
+
+&disp {
+	status = "okay";
+};
+
+&dpu {
+	memory-region = <&logo_reserved>;
+	status = "okay";
+};
+
+&i2c5 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/* OCP2131 LCD bias IC (register-compatible with TI TPS65132, +/-6.0V) */
+	lcd_bias: regulator@3e {
+		compatible = "ti,tps65132";
+		reg = <0x3e>;
+
+		reg_lcd_avdd: outp {
+			regulator-name = "lcd-avdd";
+			regulator-min-microvolt = <6000000>;
+			regulator-max-microvolt = <6000000>;
+			enable-gpios = <&ap_gpio 129 GPIO_ACTIVE_HIGH>;
+		};
+
+		reg_lcd_avee: outn {
+			regulator-name = "lcd-avee";
+			regulator-min-microvolt = <6000000>;
+			regulator-max-microvolt = <6000000>;
+			enable-gpios = <&ap_gpio 112 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	charger@6b {
+		compatible = "southchip,scv89602d-charger";
+		reg = <0x6b>;
+		sprd,pmic = <&sc2730_pmic>;
+	};
+};
+
+&dsi {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	panel@0 {
+		compatible = "galaxycore,gc7272h-hdplus1640";
+		reg = <0>;
+		reset-gpios = <&ap_gpio 50 GPIO_ACTIVE_LOW>;
+		vddio-gpios = <&ap_gpio 176 GPIO_ACTIVE_HIGH>;
+		avdd-supply = <&reg_lcd_avdd>;
+		avee-supply = <&reg_lcd_avee>;
+		backlight = <&backlight>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi_out>;
+			};
+		};
+	};
+};
+
+&dsi_out {
+	remote-endpoint = <&panel_in>;
+};
+
+&gpu {
+	mali-supply = <&vddgpu>;
+	status = "okay";
+};
+
+&sc2730_codec {
+	status = "okay";
+};
+
+&spi3 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	touchscreen@0 {
+		compatible = "galaxycore,gc7272-spi";
+		reg = <0>;
+		spi-max-frequency = <6000000>;
+		interrupt-parent = <&ap_gpio>;
+		interrupts = <144 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&ap_gpio 145 GPIO_ACTIVE_LOW>;
+		touchscreen-size-x = <720>;
+		touchscreen-size-y = <1640>;
+		firmware-name = "gcore_tp_fw.bin";
+	};
+};
+
+&wcn {
+	enable-gpios = <&ap_gpio 118 GPIO_ACTIVE_HIGH>;
+	reset-gpios = <&ap_gpio 117 GPIO_ACTIVE_LOW>;
+	vdd-supply = <&vddwcn>;
+	vddwifipa-supply = <&vddwifipa>;
+	dcxo1v8-supply = <&vddsim2>;
+	status = "okay";
+
+	btwf {
+		sipc {
+			channel@4 {
+				bluetooth@10 {
+					local-bd-address = [02 92 30 00 00 02];
+				};
+			};
+
+			channel@7 {
+				local-mac-address = [02 92 30 00 00 01];
+			};
+		};
+	};
+};

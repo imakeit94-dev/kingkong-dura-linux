@@ -1,0 +1,70 @@
+# CUBOT KINGKONG Dura — Mainline Linux & postmarketOS Port
+
+Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64 musl`)** port for **CUBOT KINGKONG Dura** (Unisoc `UMS9230S` / `SC2730` / 8 GB RAM / 128 GB UFS).
+
+> This repository intentionally tracks **only** our clean device trees, custom mainline drivers, surgical kernel patches, config fragments, image packing tools, `pmaports` skeleton, and sanitized userspace templates — **no** factory partition backups, **no** proprietary vendor `.ko`/`.bin` firmware blobs, and **no** credentials.
+
+## Hardware Status (Stages 1–10 Verified Live)
+
+| Subsystem | Hardware | Status | Notes |
+|---|---|---|---|
+| Boot / Storage | UFS `20200000.ufs` (`sda74` = 104.3 GiB) | Working | Slot `_b` (`boot_b` / `vendor_boot_b` / `init_boot_b`), `misc` `BCAB` `successful_boot=1` |
+| Display | `GC7272H` 720×1640 MIPI DSI + `OCP2131` bias (`i2c5 0x3e`) | Working | `panel-galaxycore-gc7272h.c`, native SPRD DRM/DPU/DSI |
+| GPU | ARM Mali-G57 MC1 (`Panfrost`) | Working | EGL 1.5, hardware-accelerated Phosh 0.59 |
+| Touchscreen | `GC7272` SPI (`spi3`, IRQ `ap_gpio 144`, RST `ap_gpio 145`) | Working | `galaxycore-gc7272-spi.c` (trigger hostdownload + silent ESD heartbeat) |
+| Wi-Fi 5 | `SC2355` (`2.4/5 GHz`, `802.11ac`) | Working | Fixed 5 GHz scan `skb_over_panic` & double unlock; managed by `NetworkManager` |
+| Bluetooth 5.0 | `SC2355` (`hci0`, BlueZ 5.88) | Working | Fixed `sprd_sipc_sbuf` race, `btsprdsipc` drvdata race, and opcode `0x080f` |
+| PMIC Watchdog | `SC2730` WDT (`0x40`, 300s) | Working | `sc27xx_wdt.c` disarms bootloader-armed 300s WDT & exposes `/dev/watchdog` |
+| Charger & Fuel Gauge | `SCV89602D` (`i2c5 0x6b`) + `SC2730` FGU | Working | `scv89602d_charger.c`, BC1.2 detect (SDP 500 mA / DCP 1.5 A ≈ 7.5 W) |
+| Camping Light | `HXY LN2403` (`pwm 1 @ 40000ns`, `ap_gpio 114`) | Working | `leds-ln2403.c`, registered as `white:torch` (Phosh Quick Settings toggle + slider) |
+| Physical Buttons | Power (`pmic_eic 1`), Vol+ (`pmic_eic 4`), Vol- (`124`), Custom (`125`) | Working | All 4 IRQs verified live |
+| USB Gadget | `musb` (`usb0` ECM + `ttyGS0` ACM) | Working | Pinned MAC in `00-usb-gadget.start` (`usb@64900000` is USB 2.0 only; no DP Alt Mode) |
+| Remote & Agents | `Tailscale`, `wayvnc :5900`, `tmux`, `ripgrep`, `codex`, `opencode`, `Chromium` | Working | Wireless OTA flashing supported over Tailscale |
+| OSK & CJK Fonts | `stevia 0.59.0` + `font-noto-cjk` | Working | `ignore-hw-keyboards=true`; Chinese touch Pinyin pending (`pos-completer-pipe`) |
+| Audio | `SC2730` Codec + `AW87xxx` (`i2c4 0x5b`) + `HL5280` (`i2c4 0x42`) | Pending | Needs AGDSP / VBC v4 / PA bring-up |
+| Extras | `AW3641` camera flash, `sy65153` wireless charge, NFC, GNSS, cameras, FP | Pending | — |
+
+## Repository Layout
+
+- `kernel/BASE_COMMIT.txt` — upstream base repo and commit (`4a5b97b82`)
+- `kernel/files/` — 7 new mainline drivers & device trees (drop-in overlay)
+- `kernel/patches/0001-kingkong-dura-mainline-fixes.patch` — minimal 18-file patch (`+100 / -22`)
+- `kernel/configs/` — incremental config fragments (`stage1.config` .. `stage10.config`)
+- `tools/` — Android Boot Image v4 packers (`pack_bootimg_v4.py`, `pack_slot_b_v4.py`)
+- `pmaports/` — postmarketOS device & U-Boot packaging skeleton
+- `rootfs-overlay/` — sanitized OpenRC, NetworkManager, udev, `wayvnc`, and `tmux` templates
+
+## Reproducing the Kernel Build
+
+1. Clone the base kernel at the commit in `kernel/BASE_COMMIT.txt`:
+   ```sh
+   git clone --depth 1 --branch ums9230 https://github.com/external-mirrors/ums9230-mainline-linux.git linux
+   ```
+2. Apply our patch and drop-in files:
+   ```sh
+   cd linux
+   git apply /path/to/repo/kernel/patches/0001-kingkong-dura-mainline-fixes.patch
+   cp -r /path/to/repo/kernel/files/* .
+   ```
+3. Merge config fragments (in order `stage1` → `stage10`) and build:
+   ```sh
+   cat defconfig /path/to/repo/kernel/configs/stage*.config > out/.config
+   make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+   make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image sprd/ums9230-cubot-kingkong-dura-drm.dtb
+   ```
+4. Pack Slot B images with `tools/pack_slot_b_v4.py` (preserving existing `vendor_boot_b` `vrd`, `vrt`, and `bootconfig`).
+
+> **Proprietary firmware required on device rootfs** (extract read-only from your own stock `vendor_dlkm_a` / firmware partitions — do **not** commit them):
+> - `/lib/firmware/gcore_tp_fw.bin`
+> - `/lib/firmware/sprd/wcnmodem.bin`
+> - `/lib/firmware/sprd/wifi_board_config.bin`
+> - `/lib/firmware/sprd/bt_config_pskey.bin`
+> - `/lib/firmware/sprd/bt_config_rf.bin`
+
+## Recommended Roadmap
+
+1. **Repository hygiene** (done): keep every future stage as clean patches/commits here.
+2. **Agent Web UI**: enable `opencode serve` / `opencode pair` for browser/app control.
+3. **Touchscreen Chinese Pinyin**: connect `stevia`'s `pos-completer-pipe` to a lightweight `librime` helper (since `stevia 0.59`'s `uim` completer currently hardcodes Japanese `anthy-utf8`).
+4. **Audio**: bring up `AGDSP` / `VBC v4` / `SC2730` codec + `i2c4` `AW87xxx` speaker PA & `HL5280` Type-C audio switch.
+5. **USB OTG / `deep` suspend tuning**: optional, balancing idle battery life vs 24/7 Tailscale reachability.

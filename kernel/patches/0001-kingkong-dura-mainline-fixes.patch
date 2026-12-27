@@ -1,0 +1,356 @@
+diff --git a/arch/arm64/boot/dts/sprd/Makefile b/arch/arm64/boot/dts/sprd/Makefile
+index 0af83bf5f..a623b83d8 100644
+--- a/arch/arm64/boot/dts/sprd/Makefile
++++ b/arch/arm64/boot/dts/sprd/Makefile
+@@ -3,5 +3,7 @@ dtb-$(CONFIG_ARCH_SPRD) += sc9836-openphone.dtb 	\
+ 			sp9860g-1h10.dtb		\
+ 			sp9863a-1h10.dtb		\
+ 			ums512-1h10.dtb			\
++			ums9230-cubot-kingkong-dura.dtb	\
++			ums9230-cubot-kingkong-dura-drm.dtb \
+ 			ums9230-reeder-s19mps.dtb	\
+ 			ums9620-2h10.dtb
+diff --git a/drivers/bluetooth/btsprdsipc.c b/drivers/bluetooth/btsprdsipc.c
+index b3d79bb5a..3e98b8338 100644
+--- a/drivers/bluetooth/btsprdsipc.c
++++ b/drivers/bluetooth/btsprdsipc.c
+@@ -37,6 +37,9 @@ static int btsprdsipc_callback(struct rpmsg_device *rpdev, void *data,
+ {
+ 	struct btsprdsipc *bts = dev_get_drvdata(&rpdev->dev);
+ 
++	if (!bts)
++		return 0;
++
+ 	bts->rx_skb = h4_recv_buf(&bts->hu, bts->rx_skb, data, count,
+ 				  sprd_recv_pkts, ARRAY_SIZE(sprd_recv_pkts));
+ 	if (IS_ERR(bts->rx_skb)) {
+@@ -195,15 +198,16 @@ static int btsprdsipc_probe(struct rpmsg_device *rpdev)
+ 
+ 	hci_set_quirk(hdev, HCI_QUIRK_USE_BDADDR_PROPERTY);
+ 
++	dev_set_drvdata(&rpdev->dev, bts);
++
+ 	ret = hci_register_dev(hdev);
+ 	if (ret < 0)
+ 		goto hci_free_dev;
+ 
+-	dev_set_drvdata(&rpdev->dev, bts);
+-
+ 	return 0;
+ 
+ hci_free_dev:
++	dev_set_drvdata(&rpdev->dev, NULL);
+ 	hci_free_dev(hdev);
+ 
+ 	return ret;
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index bf22fdfb9..f39484f0e 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -115,6 +115,16 @@ config DRM_PANEL_CHIPONE_ICNL9916_720_1600
+ 	  MIPI-DSI video mode panel with a resolution of 720x1600.
+ 	  This type of panel is mainly found on mobile phones.
+ 
++config DRM_PANEL_GALAXYCORE_GC7272H
++	tristate "GalaxyCore GC7272H 720x1640 panel"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  Say Y here if you want to enable support for the GalaxyCore GC7272H
++	  MIPI-DSI video mode panel (720x1640, 60/90/120Hz) used on the
++	  CUBOT KINGKONG Dura.
++
+ config DRM_PANEL_EBBG_FT8719
+ 	tristate "EBBG FT8719 panel driver"
+ 	depends on OF
+diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
+index 1d869982b..38b9e56d6 100644
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -10,6 +10,7 @@ obj-$(CONFIG_DRM_PANEL_BOE_TH101MB31UIG002_28A) += panel-boe-th101mb31ig002-28a.
+ obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_LL2) += panel-boe-tv101wum-ll2.o
+ obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_NL6) += panel-boe-tv101wum-nl6.o
+ obj-$(CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600) += panel-chipone-icnl9916-720x1600.o
++obj-$(CONFIG_DRM_PANEL_GALAXYCORE_GC7272H) += panel-galaxycore-gc7272h.o
+ obj-$(CONFIG_DRM_PANEL_DSI_CM) += panel-dsi-cm.o
+ obj-$(CONFIG_DRM_PANEL_LVDS) += panel-lvds.o
+ obj-$(CONFIG_DRM_PANEL_SIMPLE) += panel-simple.o
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index ea2710545..e07f8808c 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -442,6 +442,17 @@ config TOUCHSCREEN_GOODIX_BERLIN_SPI
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called goodix_berlin_spi.
+ 
++config TOUCHSCREEN_GALAXYCORE_GC7272_SPI
++	tristate "GalaxyCore GC7272 SPI touchscreen"
++	depends on SPI_MASTER
++	depends on GPIOLIB || COMPILE_TEST
++	help
++	  Say Y here to enable support for GalaxyCore GC7272 SPI
++	  touchscreen controllers with host-downloaded PRAM firmware.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called galaxycore-gc7272-spi.
++
+ config TOUCHSCREEN_HIDEEP
+ 	tristate "HiDeep Touch IC"
+ 	depends on I2C
+diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
+index 71f0b307f..59c63723a 100644
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -49,6 +49,7 @@ obj-$(CONFIG_TOUCHSCREEN_GOODIX)	+= goodix_ts.o
+ obj-$(CONFIG_TOUCHSCREEN_GOODIX_BERLIN_CORE)	+= goodix_berlin_core.o
+ obj-$(CONFIG_TOUCHSCREEN_GOODIX_BERLIN_I2C)	+= goodix_berlin_i2c.o
+ obj-$(CONFIG_TOUCHSCREEN_GOODIX_BERLIN_SPI)	+= goodix_berlin_spi.o
++obj-$(CONFIG_TOUCHSCREEN_GALAXYCORE_GC7272_SPI)	+= galaxycore-gc7272-spi.o
+ obj-$(CONFIG_TOUCHSCREEN_HIDEEP)	+= hideep.o
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX852X)	+= himax_hx852x.o
+ obj-$(CONFIG_TOUCHSCREEN_HYNITRON_CSTXXX)	+= hynitron_cstxxx.o
+diff --git a/drivers/leds/Kconfig b/drivers/leds/Kconfig
+index f4a0a3c8c..a6617d418 100644
+--- a/drivers/leds/Kconfig
++++ b/drivers/leds/Kconfig
+@@ -668,6 +668,15 @@ config LEDS_PWM
+ 	help
+ 	  This option enables support for pwm driven LEDs
+ 
++config LEDS_LN2403
++	tristate "HXY LN2403 PWM camping light LED support"
++	depends on LEDS_CLASS
++	depends on PWM
++	depends on GPIOLIB || COMPILE_TEST
++	help
++	  Say Y here to support the HXY LN2403 PWM camping light driver
++	  (inverted duty cycle with dedicated enable GPIO).
++
+ config LEDS_REGULATOR
+ 	tristate "REGULATOR driven LED support"
+ 	depends on LEDS_CLASS
+diff --git a/drivers/leds/Makefile b/drivers/leds/Makefile
+index 8fdb45d5b..333e6ca40 100644
+--- a/drivers/leds/Makefile
++++ b/drivers/leds/Makefile
+@@ -83,6 +83,7 @@ obj-$(CONFIG_LEDS_PCA995X)		+= leds-pca995x.o
+ obj-$(CONFIG_LEDS_PM8058)		+= leds-pm8058.o
+ obj-$(CONFIG_LEDS_POWERNV)		+= leds-powernv.o
+ obj-$(CONFIG_LEDS_PWM)			+= leds-pwm.o
++obj-$(CONFIG_LEDS_LN2403)		+= leds-ln2403.o
+ obj-$(CONFIG_LEDS_QNAP_MCU)		+= leds-qnap-mcu.o
+ obj-$(CONFIG_LEDS_REGULATOR)		+= leds-regulator.o
+ obj-$(CONFIG_LEDS_SC27XX_BLTC)		+= leds-sc27xx-bltc.o
+diff --git a/drivers/mfd/sprd-sc27xx-spi.c b/drivers/mfd/sprd-sc27xx-spi.c
+index 339bbafdc..a72d2b688 100644
+--- a/drivers/mfd/sprd-sc27xx-spi.c
++++ b/drivers/mfd/sprd-sc27xx-spi.c
+@@ -67,6 +67,7 @@ static const struct mfd_cell sc2730_devices[] = {
+ 	MFD_CELL_NAME("sc2730-regulator"),
+ 	MFD_CELL_OF("sc2730-rtc", NULL, NULL, 0, 0, "sprd,sc2730-rtc"),
+ 	MFD_CELL_OF("sc2730-vibrator", NULL, NULL, 0, 0, "sprd,sc2730-vibrator"),
++	MFD_CELL_OF("sc2730-wdt", NULL, NULL, 0, 0, "sprd,sc2730-wdt"),
+ };
+ 
+ static const struct mfd_cell sc2731_devices[] = {
+diff --git a/drivers/net/wireless/unisoc/cmd.c b/drivers/net/wireless/unisoc/cmd.c
+index bfe1a2e1c..434a11985 100644
+--- a/drivers/net/wireless/unisoc/cmd.c
++++ b/drivers/net/wireless/unisoc/cmd.c
+@@ -483,14 +483,6 @@ int sc23xx_cmd_scan(struct sc23xx_vif *vif,
+ 	for (i = 0; i < request->n_ssids; i++)
+ 		ssids_len += 1 + request->ssids[i].ssid_len;
+ 
+-	req_size = sizeof(*req) + ssids_len + 2 * (1 + n_chns_5g);
+-
+-	skb = sc23xx_cmd_alloc_skb(CMD_SCAN, req_size, vif->idx);
+-	if (!skb)
+-		return -ENOMEM;
+-
+-	req = skb_put(skb, sizeof(*req));
+-
+ 	for (i = 0; i < request->n_channels; i++) {
+ 		u16 ch_idx = request->channels[i]->hw_value;
+ 
+@@ -500,6 +492,14 @@ int sc23xx_cmd_scan(struct sc23xx_vif *vif,
+ 			chns_5g[n_chns_5g++] = ch_idx;
+ 	}
+ 
++	req_size = sizeof(*req) + ssids_len + 2 * (1 + n_chns_5g);
++
++	skb = sc23xx_cmd_alloc_skb(CMD_SCAN, req_size, vif->idx);
++	if (!skb)
++		return -ENOMEM;
++
++	req = skb_put(skb, sizeof(*req));
++
+ 	req->channel_mask = cpu_to_le32(chn_2g_mask);
+ 	req->abort = cpu_to_le32(0);
+ 	req->ssids_len = cpu_to_le16(ssids_len);
+diff --git a/drivers/net/wireless/unisoc/main.c b/drivers/net/wireless/unisoc/main.c
+index 378692bb2..70a83ae39 100644
+--- a/drivers/net/wireless/unisoc/main.c
++++ b/drivers/net/wireless/unisoc/main.c
+@@ -162,8 +162,10 @@ static int sc23xx_scan(struct wiphy *wiphy, struct cfg80211_scan_request *reques
+ 	if (request->ie_len > 0) {
+ 		ret = sc23xx_cmd_set_probe_req_ie(vif, request->ie,
+ 						  request->ie_len);
+-		if (ret)
+-			goto err_out;
++		if (ret) {
++			sc23xx_notify_scan_done(vif, true);
++			return ret;
++		}
+ 	}
+ 
+ 	ret = sc23xx_cmd_scan(vif, request);
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index 83392ed6a..78ddd7c4f 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1017,6 +1017,14 @@ config CHARGER_SC2731
+ 	  Say Y here to enable support for battery charging with SC2731
+ 	  PMIC chips.
+ 
++config CHARGER_SCV89602D
++	tristate "SouthChip SCV89602D I2C battery charger driver"
++	depends on I2C
++	depends on MFD_SC27XX_PMIC || COMPILE_TEST
++	help
++	  Say Y here to enable support for the SouthChip SCV89602D switching
++	  battery charger with SC2730 BC1.2 charger type detection.
++
+ config FUEL_GAUGE_SC27XX
+ 	tristate "Spreadtrum SC27XX fuel gauge driver"
+ 	depends on MFD_SC27XX_PMIC || COMPILE_TEST
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 7ee839dca..8deed078c 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -116,6 +116,7 @@ obj-$(CONFIG_CHARGER_CROS_CONTROL)	+= cros_charge-control.o
+ obj-$(CONFIG_CHARGER_CROS_USBPD)	+= cros_usbpd-charger.o
+ obj-$(CONFIG_CHARGER_CROS_PCHG)	+= cros_peripheral_charger.o
+ obj-$(CONFIG_CHARGER_SC2731)	+= sc2731_charger.o
++obj-$(CONFIG_CHARGER_SCV89602D)	+= scv89602d_charger.o
+ obj-$(CONFIG_FUEL_GAUGE_SC27XX)	+= sc27xx_fuel_gauge.o
+ obj-$(CONFIG_FUEL_GAUGE_STC3117)       += stc3117_fuel_gauge.o
+ obj-$(CONFIG_CHARGER_UCS1002)	+= ucs1002_power.o
+diff --git a/drivers/power/supply/sc27xx_fuel_gauge.c b/drivers/power/supply/sc27xx_fuel_gauge.c
+index 356868253..ab28e397e 100644
+--- a/drivers/power/supply/sc27xx_fuel_gauge.c
++++ b/drivers/power/supply/sc27xx_fuel_gauge.c
+@@ -142,6 +142,7 @@ static const char * const sc27xx_charger_supply_name[] = {
+ 	"sc2720_charger",
+ 	"sc2721_charger",
+ 	"sc2723_charger",
++	"scv89602d-charger",
+ };
+ 
+ static int sc27xx_fgu_adc_to_current(struct sc27xx_fgu_data *data, s64 adc)
+diff --git a/drivers/rpmsg/sprd_sipc_sbuf.c b/drivers/rpmsg/sprd_sipc_sbuf.c
+index 6a654c4be..d12c9389f 100644
+--- a/drivers/rpmsg/sprd_sipc_sbuf.c
++++ b/drivers/rpmsg/sprd_sipc_sbuf.c
+@@ -565,13 +565,6 @@ static int sipc_sbuf_open(struct sipc_channel *channel)
+ 		rpdev->dev.parent = &sbuf->dev;
+ 		rpdev->dev.release = sipc_sbuf_rpdev_release;
+ 
+-		ret = rpmsg_register_device(rpdev);
+-		if (ret) {
+-			dev_err(&sbuf->dev, "failed to register %d/%d\n", rx_id, tx_id);
+-			/* rpmsg_register_device calls put_device on error */
+-			continue;
+-		}
+-
+ 		spin_lock_irqsave(&sbuf->buffer_sdev_lock, flags);
+ 		if (rcu_access_pointer(sbuf->buffers[rx_id].sdev))
+ 			ret = -EEXIST;
+@@ -580,9 +573,20 @@ static int sipc_sbuf_open(struct sipc_channel *channel)
+ 		spin_unlock_irqrestore(&sbuf->buffer_sdev_lock, flags);
+ 
+ 		if (ret < 0) {
+-			device_unregister(&rpdev->dev);
++			kfree(sdev);
+ 			goto unregister;
+ 		}
++
++		ret = rpmsg_register_device(rpdev);
++		if (ret) {
++			dev_err(&sbuf->dev, "failed to register %d/%d\n", rx_id, tx_id);
++			spin_lock_irqsave(&sbuf->buffer_sdev_lock, flags);
++			rcu_assign_pointer(sbuf->buffers[rx_id].sdev, NULL);
++			spin_unlock_irqrestore(&sbuf->buffer_sdev_lock, flags);
++			synchronize_rcu();
++			/* rpmsg_register_device calls put_device on error */
++			continue;
++		}
+ 	}
+ 
+ 	ret = sipc_sbuf_create_ctrldev(sbuf);
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index dc78729ba..ba5a3d8a9 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -1092,6 +1092,14 @@ config SPRD_WATCHDOG
+ 	  Say Y here to include watchdog timer supported
+ 	  by Spreadtrum system.
+ 
++config SC27XX_WATCHDOG
++	tristate "Spreadtrum SC27xx PMIC watchdog support"
++	depends on MFD_SC27XX_PMIC || COMPILE_TEST
++	select WATCHDOG_CORE
++	help
++	  Say Y here to include watchdog timer support for Spreadtrum SC27xx
++	  (SC2730) PMICs. Disarms any bootloader-armed watchdog on probe.
++
+ config PM8916_WATCHDOG
+ 	tristate "QCOM PM8916 pmic watchdog"
+ 	depends on OF && MFD_SPMI_PMIC
+diff --git a/drivers/watchdog/Makefile b/drivers/watchdog/Makefile
+index d2fb16b9f..b87782c23 100644
+--- a/drivers/watchdog/Makefile
++++ b/drivers/watchdog/Makefile
+@@ -95,6 +95,7 @@ obj-$(CONFIG_STM32_WATCHDOG) += stm32_iwdg.o
+ obj-$(CONFIG_UNIPHIER_WATCHDOG) += uniphier_wdt.o
+ obj-$(CONFIG_RTD119X_WATCHDOG) += rtd119x_wdt.o
+ obj-$(CONFIG_SPRD_WATCHDOG) += sprd_wdt.o
++obj-$(CONFIG_SC27XX_WATCHDOG) += sc27xx_wdt.o
+ obj-$(CONFIG_PM8916_WATCHDOG) += pm8916_wdt.o
+ obj-$(CONFIG_ARM_SMC_WATCHDOG) += arm_smc_wdt.o
+ obj-$(CONFIG_GXP_WATCHDOG) += gxp-wdt.o
+diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
+index fd3aacdea..e0fcf25e2 100644
+--- a/net/bluetooth/hci_sync.c
++++ b/net/bluetooth/hci_sync.c
+@@ -4213,6 +4213,7 @@ static int hci_setup_link_policy_sync(struct hci_dev *hdev)
+ {
+ 	struct hci_cp_write_def_link_policy cp;
+ 	u16 link_policy = 0;
++	int err;
+ 
+ 	if (!(hdev->commands[5] & 0x10))
+ 		return 0;
+@@ -4230,8 +4231,20 @@ static int hci_setup_link_policy_sync(struct hci_dev *hdev)
+ 
+ 	cp.policy = cpu_to_le16(link_policy);
+ 
+-	return __hci_cmd_sync_status(hdev, HCI_OP_WRITE_DEF_LINK_POLICY,
+-				     sizeof(cp), &cp, HCI_CMD_TIMEOUT);
++	err = __hci_cmd_sync_status(hdev, HCI_OP_WRITE_DEF_LINK_POLICY,
++				    sizeof(cp), &cp, HCI_CMD_TIMEOUT);
++	if (err == -EINVAL && (link_policy & HCI_LP_PARK)) {
++		link_policy &= ~HCI_LP_PARK;
++		cp.policy = cpu_to_le16(link_policy);
++		err = __hci_cmd_sync_status(hdev, HCI_OP_WRITE_DEF_LINK_POLICY,
++					    sizeof(cp), &cp, HCI_CMD_TIMEOUT);
++	}
++	if (err && hdev->manufacturer == 1855) {
++		bt_dev_warn(hdev, "ignoring WRITE_DEF_LINK_POLICY failure (%d)",
++			    err);
++		return 0;
++	}
++	return err;
+ }
+ 
+ static int hci_read_page_scan_activity_sync(struct hci_dev *hdev)

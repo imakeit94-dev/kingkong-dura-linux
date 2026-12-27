@@ -1,0 +1,26 @@
+# Large build outputs & full upstream kernel trees
+out/
+build/
+src/linux/
+src/u-boot/
+*.img
+*.bin
+*.dtb
+*.dtbo
+*.ko
+*.tar.*
+*.zip
+
+# Device backups & private/sensitive data (NEVER commit)
+backups/
+unlock/
+*.pem
+*.key
+id_*
+*.nmconnection
+hibiscus.conf
+authorized_keys
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

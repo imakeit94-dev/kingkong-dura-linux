@@ -1,0 +1,35 @@
+#!/bin/sh
+mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+G=/sys/kernel/config/usb_gadget/g1
+UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+if [ -n "$UDC" ] && [ ! -d "$G" ]; then
+  mkdir -p "$G"
+  echo 0x1d6b > "$G/idVendor"
+  echo 0x0104 > "$G/idProduct"
+  echo 0x0100 > "$G/bcdDevice"
+  echo 0x0200 > "$G/bcdUSB"
+  mkdir -p "$G/strings/0x409"
+  echo "KKDura-pmOS" > "$G/strings/0x409/serialnumber"
+  echo "CUBOT" > "$G/strings/0x409/manufacturer"
+  echo "KINGKONG Dura postmarketOS" > "$G/strings/0x409/product"
+  mkdir -p "$G/configs/c.1/strings/0x409"
+  echo "ECM+ACM" > "$G/configs/c.1/strings/0x409/configuration"
+  echo 250 > "$G/configs/c.1/MaxPower"
+  mkdir -p "$G/functions/ecm.usb0"
+  echo 02:92:30:aa:bb:01 > "$G/functions/ecm.usb0/dev_addr" 2>/dev/null || true
+  echo 02:92:30:aa:bb:02 > "$G/functions/ecm.usb0/host_addr" 2>/dev/null || true
+  mkdir -p "$G/functions/acm.usb0"
+  ln -sf "$G/functions/ecm.usb0" "$G/configs/c.1/"
+  ln -sf "$G/functions/acm.usb0" "$G/configs/c.1/"
+  echo "$UDC" > "$G/UDC" 2>/dev/null || true
+  sleep 1
+fi
+ip link set usb0 up 2>/dev/null || ifconfig usb0 up 2>/dev/null || true
+ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || ifconfig usb0 172.16.42.1 netmask 255.255.255.0 2>/dev/null || true
+echo "pmOS USB Gadget UP (172.16.42.1/24)" > /dev/kmsg
+if [ -c /dev/ttyGS0 ]; then
+  (while true; do setsid /bin/sh </dev/ttyGS0 >/dev/ttyGS0 2>&1; sleep 1; done) &
+fi
+if [ -c /dev/ttyS1 ]; then
+  (while true; do setsid /bin/sh </dev/ttyS1 >/dev/ttyS1 2>&1; sleep 1; done) &
+fi

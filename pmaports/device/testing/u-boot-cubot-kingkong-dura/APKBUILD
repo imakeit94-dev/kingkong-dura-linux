@@ -1,0 +1,31 @@
+# Mainline U-Boot package for CUBOT KINGKONG Dura (UMS9230S)
+pkgname=u-boot-cubot-kingkong-dura
+pkgver=2025.04_git20261226
+pkgrel=0
+pkgdesc="Mainline U-Boot for CUBOT KINGKONG Dura (UMS9230S)"
+url="https://codeberg.org/ums9230-mainline/u-boot"
+arch="aarch64"
+license="GPL-2.0-or-later"
+makedepends="
+	bc
+	bison
+	dtc
+	flex
+	gnutls-dev
+	openssl-dev
+	python3
+"
+options="!check !strip !tracedeps"
+# Note: Build from ums9230-mainline/u-boot with board files:
+#   arch/arm/dts/ums9230-cubot-kingkong-dura.dts
+#   configs/cubot-kingkong-dura_defconfig
+
+build() {
+	make ARCH=arm cubot-kingkong-dura_defconfig
+	make ARCH=arm -j"$(nproc)"
+}
+
+package() {
+	install -Dm644 u-boot.bin "$pkgdir"/usr/share/u-boot/cubot-kingkong-dura/u-boot.bin
+	install -Dm644 u-boot.dtb "$pkgdir"/usr/share/u-boot/cubot-kingkong-dura/u-boot.dtb
+}

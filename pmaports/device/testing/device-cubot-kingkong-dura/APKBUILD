@@ -1,0 +1,28 @@
+# Reference: <https://postmarketos.org/devicepkg>
+# Maintainer: Ivan (CUBOT KINGKONG Dura UMS9230S port)
+pkgname=device-cubot-kingkong-dura
+pkgdesc="CUBOT KINGKONG Dura (UMS9230S)"
+pkgver=0.1
+pkgrel=0
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	linux-postmarketos-unisoc-ums9230
+	mesa-dri-gallium
+	postmarketos-base
+	u-boot-cubot-kingkong-dura
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
