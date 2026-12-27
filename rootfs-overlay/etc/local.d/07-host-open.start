@@ -1,0 +1,14 @@
+#!/bin/sh
+(
+  for i in $(seq 1 30); do
+    [ -d /run/user/1000 ] && break
+    sleep 1
+  done
+  [ -d /run/user/1000 ] || exit 0
+  if [ -S /run/user/1000/host-open.sock ]; then
+    exit 0
+  fi
+  USER1000=$(awk -F: '$3==1000{print $1; exit}' /etc/passwd)
+  [ -n "$USER1000" ] || exit 0
+  su -s /bin/sh "$USER1000" -c "HOME=/home/$USER1000 XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 /usr/local/bin/host-open-daemon"
+) >/dev/null 2>&1 </dev/null &

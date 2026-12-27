@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=OpenCode
 Comment=AI Coding Agent Web UI
-Exec=chromium --password-store=basic --app=http://<tailscale-ip>:4096
+Exec=chromium --ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3 --password-store=basic --app=http://<tailscale-ip>:4096
 Icon=chromium
 Terminal=false
 Type=Application

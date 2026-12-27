@@ -79,4 +79,16 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 5. **Stage 12 peripherals** (done, live on `#17`): `rear:flash-torch`, `SC2150` TCPCI (`sink`/`device`-only), `HL5280` (`fsa4480`), `CONFIG_GNSS_SPRD=y`, and `i2c-1/2/3` bus discovery.
    - Note: never run `i2cdump -f` on live `4-004e` (`tcpci`) or probe `i2c-7` (`aon_i2c0`) while `clk_hw_i2c` is missing in `ums9230.dtsi` — doing so coincided with a userspace stall requiring a forced reboot.
 6. **Stage 13 (`pmsys` / `sprd,shub` / GNSS)**: drivers compiled in (`stage13.config`, note `CONFIG_IIO_KFIFO_BUF=y` works around upstream `IIO_KFIFO_BUFFER` typo). Always match `remoteproc` devices by `name` (`02-wcn-start.start` fixed for `btwf`), because `pmsys` claims `remoteproc0`. Live-starting `pmsys` with the 124-byte `sp_ddr_bootcode` extracted from `uboot_a` + `pm_sys_a` hung the device — keep firmware files out of `/lib/firmware/sprd/` until bootcode/PM state is further analyzed.
-7. **Userspace desktop polish**: Chromium uses `--password-store=basic` to avoid stale GNOME Keyring prompts; `opencode.desktop` opens the private Tailscale OpenCode Web UI in app mode. Optional next step: `distrobox` (Ubuntu 24.04 ARM64) for `glibc`/official desktop apps (such as the official ChatGPT Linux ARM64 `.deb` preview).
+7. **Userspace desktop polish & Ubuntu 24.04 ARM64 `distrobox` (`ubuntu-apps`)**:
+   - **Wayland OSK & Keyring**: pass `--ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3 --password-store=basic` to Chromium, `opencode.desktop`, and Electron apps so `phosh-osk-stevia` (`text-input-v3`) works natively without stale GNOME Keyring prompts.
+   - **Rootless `podman` + `distrobox`**: configure `/etc/subuid` + `/etc/subgid`, `rc-update add cgroups default`, `chmod 4755 /usr/bin/newuidmap /usr/bin/newgidmap`, and `rootfs-overlay/etc/local.d/06-podman-shared.start` (`mount --make-rshared /`). Native kernel `overlay` + `cgroups v2` work with no kernel changes.
+   - **Container → Host browser bridge**: `rootfs-overlay/usr/local/bin/host-open-daemon` (auto-started by `07-host-open.start`, `0600` Unix socket `/run/user/1000/host-open.sock`, strict allowlist for `http://`, `https://`, `codex://`, `antigravity://`) paired with container `rootfs-overlay/usr/local/share/ubuntu-apps/xdg-open` (symlinked at `/usr/bin/xdg-open` inside `ubuntu-apps`). Used because `host-spawn` returns `127` without `xdg-desktop-portal` on Alpine/pmOS.
+   - **Official ARM64 `.deb` apps**: install user-supplied `chatgpt_arm64.deb` (includes embedded `codex`) and `Antigravity.deb` (`antigravity-app`) inside `ubuntu-apps`, export with `distrobox-export --app`, and register `x-scheme-handler/codex` / `x-scheme-handler/antigravity` in `~/.config/mimeapps.list`.
+   - **Phoc `scale-to-fit`**: enable per-app scaling for wide Electron windows so both portrait and landscape fit cleanly:
+     ```sh
+     for id in antigravity-app antigravity Antigravity ubuntu-apps-antigravity-app \
+               chatgpt ChatGPT codex Codex ubuntu-apps-chatgpt; do
+       gsettings set sm.puri.phoc.application:/sm/puri/phoc/application/$id/ scale-to-fit true
+     done
+     ```
+   - **Stock Android 16 recovery**: Slot `_a` and `super` remain untouched; restoring stock only requires `fastboot set_active a` plus wiping/resetting `userdata`.
