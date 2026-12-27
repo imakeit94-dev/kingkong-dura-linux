@@ -25,15 +25,15 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
 | Rear Flash Torch | `AW3641` torch pin (`ap_gpio 63`) | Working | `gpio-leds` `rear:flash-torch` (`default-state = "off"`; omits high-current strobe `ap_gpio 138`) |
 | Type-C Controller | `SC2150` (`i2c4 0x4e`, TCPCI 2.0) | Probed | `tcpci` bound (`/sys/class/typec/port0`, PD 3.0, `sink`/`device`-only, no `usb-role-switch`); `gpio-121` IRQ count stayed `0` — unplug/plug & role-switch pending |
 | Type-C Audio Switch | `HL5280` (`i2c4 0x42`, FSA4480-compatible) | Probed | `fsa4480` bound cleanly, initialized in safe USB mode |
-| GNSS | `sprd,gnss-sipc` (`remoteproc1`) | Prepared | `CONFIG_GNSS=y`, `CONFIG_GNSS_SPRD=y` (`major 505`); channel `gnss_pipe0` lives under `pmsys` coprocessor |
-| Sensors / Wireless / NFC | `sprd,shub` (`pmsys`), `sy65153`, `slmnfc@28`, cameras, FP | Pending | `i2c-1/2/3` clean (no discrete sensors; `slmnfc` needs `ven` `ap_gpio 170`); sensors confirmed behind `pmsys` sensor hub (`sprd,shub`); `aon_i2c0` (`i2c-7`) needs `clk_hw_i2c` clock |
+| GNSS / Sensor Hub (`pmsys`) | `sprd,ums9230-pmsys`, `sprd,shub`, `sprd,gnss-sipc` | Pending | Drivers built-in (`stage13.config`, incl. `CONFIG_IIO_KFIFO_BUF=y` workaround for upstream Kconfig typo); keep `pm_bootcode.bin`/`pm_sys.bin` absent so `pmsys` stays `offline` — starting it with extracted `sp_ddr_bootcode` hung the system. `02-wcn-start.start` updated to resolve `btwf` by `name` (not hardcoded `remoteproc0`). |
+| Other Extras | `sy65153` wireless charge, `slmnfc@28`, cameras, FP, LTE modem | Pending | `i2c-1/2/3` clean (no discrete sensors; `slmnfc` needs `ven` `ap_gpio 170`); `aon_i2c0` (`i2c-7`) needs `clk_hw_i2c` clock; `SPRD_MODEM_REMOTEPROC` disabled |
 
 ## Repository Layout
 
 - `kernel/BASE_COMMIT.txt` — upstream base repo and commit (`4a5b97b82`)
 - `kernel/files/` — 8 new mainline drivers & device trees (drop-in overlay)
 - `kernel/patches/0001-kingkong-dura-mainline-fixes.patch` — minimal 20-file patch
-- `kernel/configs/` — incremental config fragments (`stage1.config` .. `stage12.config`)
+- `kernel/configs/` — incremental config fragments (`stage1.config` .. `stage13.config`)
 - `tools/` — Android Boot Image v4 packers (`pack_bootimg_v4.py`, `pack_slot_b_v4.py`)
 - `pmaports/` — postmarketOS device & U-Boot packaging skeleton
 - `rootfs-overlay/` — sanitized OpenRC, NetworkManager, udev, `wayvnc`, and `tmux` templates
@@ -50,7 +50,7 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
    git apply /path/to/repo/kernel/patches/0001-kingkong-dura-mainline-fixes.patch
    cp -r /path/to/repo/kernel/files/* .
    ```
-3. Merge config fragments (in order `stage1` → `stage12`) and build:
+3. Merge config fragments (in order `stage1` → `stage13`) and build:
    ```sh
    cat defconfig /path/to/repo/kernel/configs/stage*.config > out/.config
    make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
@@ -78,4 +78,5 @@ Mainline **Linux 7.1-rc1** + **postmarketOS (edge, Phosh 0.59.0, Alpine `aarch64
    - Optional audio polish: `Earpiece` UCM2 device and routing `HL5280` (`i2c4 0x42`, now probed by `fsa4480`) to a full Type-C connector graph.
 5. **Stage 12 peripherals** (done, live on `#17`): `rear:flash-torch`, `SC2150` TCPCI (`sink`/`device`-only), `HL5280` (`fsa4480`), `CONFIG_GNSS_SPRD=y`, and `i2c-1/2/3` bus discovery.
    - Note: never run `i2cdump -f` on live `4-004e` (`tcpci`) or probe `i2c-7` (`aon_i2c0`) while `clk_hw_i2c` is missing in `ums9230.dtsi` — doing so coincided with a userspace stall requiring a forced reboot.
-6. **`pmsys` coprocessor / GNSS / Sensor Hub & USB OTG**: extract/verify `pm_bootcode.bin` + `pm_sys.bin` layout from `pm_sys_a` before enabling `SPRD_PMSYS_REMOTEPROC` / `IIO_SPRD_SHUB`; add `clk_hw_i2c` to `aon_i2c0`; optional `usb-role-switch` (`otg`) and `deep` suspend tuning.
+6. **Stage 13 (`pmsys` / `sprd,shub` / GNSS)**: drivers compiled in (`stage13.config`, note `CONFIG_IIO_KFIFO_BUF=y` works around upstream `IIO_KFIFO_BUFFER` typo). Always match `remoteproc` devices by `name` (`02-wcn-start.start` fixed for `btwf`), because `pmsys` claims `remoteproc0`. Live-starting `pmsys` with the 124-byte `sp_ddr_bootcode` extracted from `uboot_a` + `pm_sys_a` hung the device — keep firmware files out of `/lib/firmware/sprd/` until bootcode/PM state is further analyzed.
+7. **Userspace desktop polish**: Chromium uses `--password-store=basic` to avoid stale GNOME Keyring prompts; `opencode.desktop` opens the private Tailscale OpenCode Web UI in app mode. Optional next step: `distrobox` (Ubuntu 24.04 ARM64) for `glibc`/official desktop apps (such as the official ChatGPT Linux ARM64 `.deb` preview).

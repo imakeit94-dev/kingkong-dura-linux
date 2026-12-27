@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=OpenCode
+Comment=AI Coding Agent Web UI
+Exec=chromium --password-store=basic --app=http://<tailscale-ip>:4096
+Icon=chromium
+Terminal=false
+Type=Application
+Categories=Development;Utility;

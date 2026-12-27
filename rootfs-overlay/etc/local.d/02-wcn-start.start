@@ -1,7 +1,12 @@
 #!/bin/sh
-if [ -f /lib/firmware/sprd/wcnmodem.bin ] && [ -e /sys/class/remoteproc/remoteproc0/state ]; then
-  STATE=$(cat /sys/class/remoteproc/remoteproc0/state)
-  if [ "$STATE" = "offline" ]; then
-    echo start > /sys/class/remoteproc/remoteproc0/state
-  fi
+if [ ! -f /lib/firmware/sprd/wcnmodem.bin ]; then
+  exit 0
 fi
+
+for rproc in /sys/class/remoteproc/remoteproc*; do
+  [ -r "$rproc/name" ] || continue
+  if [ "$(cat "$rproc/name")" = "btwf" ] && [ "$(cat "$rproc/state")" = "offline" ]; then
+    echo start > "$rproc/state"
+    break
+  fi
+done
